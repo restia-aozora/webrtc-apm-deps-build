@@ -16,14 +16,16 @@ ANDROID_ABIS = {
 C_EXPORTS = {
     'aozora_apm_create', 'aozora_apm_destroy', 'aozora_apm_process_reverse',
     'aozora_apm_process_capture', 'aozora_apm_set_stream_delay_ms',
-    'aozora_apm_get_voice_detected', 'aozora_apm_frame_samples',
-    'aozora_apm_get_build_revision', 'aozora_apm_get_statistics',
+    'aozora_apm_get_voice_detected', 'aozora_apm_get_residual_echo_likelihood',
+    'aozora_apm_frame_samples', 'aozora_apm_get_build_revision',
+    'aozora_apm_get_statistics',
 }
 JNI_EXPORTS = {
     'Java_com_aozora_audio_AozoraWebRtcApm_' + method for method in (
         'nativeCreate', 'nativeRelease', 'nativeProcessReverse',
         'nativeProcessCapture', 'nativeSetStreamDelay', 'nativeGetVoiceDetected',
-        'nativeGetBuildRevision', 'nativeGetStatistics')
+        'nativeGetResidualEchoLikelihood', 'nativeGetBuildRevision',
+        'nativeGetStatistics')
 }
 HOST_TEST_TARGETS = ('apm_smoke', 'apm_statistics', 'apm_echo_regression')
 HOST_TEST_SOURCES = ('native_smoke.cpp', 'native_statistics.cpp', 'native_echo_regression.cpp',

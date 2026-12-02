@@ -10,6 +10,8 @@
 #include <mutex>
 #include <new>
 
+#include "api/audio/echo_canceller3_config.h"
+#include "modules/audio_processing/aec3/echo_canceller3.h"
 #include "modules/audio_processing/include/audio_processing.h"
 
 static_assert(sizeof(AozoraApmStatistics) == 88, "Statistics v1 ABI size");
@@ -31,6 +33,46 @@ void copyOptionalMetric(const absl::optional<double>& source, uint32_t valid_bit
   }
 }
 
+class AozoraEchoControlFactory final : public webrtc::EchoControlFactory {
+ public:
+  explicit AozoraEchoControlFactory(const webrtc::EchoCanceller3Config& config)
+      : config_(config) {}
+
+  std::unique_ptr<webrtc::EchoControl> Create(int sample_rate_hz,
+                                              int num_render_channels,
+                                              int num_capture_channels) override {
+    return std::make_unique<webrtc::EchoCanceller3>(
+        config_, sample_rate_hz,
+        static_cast<size_t>(num_render_channels),
+        static_cast<size_t>(num_capture_channels));
+  }
+
+ private:
+  const webrtc::EchoCanceller3Config config_;
+};
+
+// Tuned for speakerphone AI playback + barge-in: tighten initial convergence
+// protection, lengthen linear filter for room reverb, and tighten echo-only
+// suppression without suppressing loud near-end double-talk.
+webrtc::EchoCanceller3Config createSpeakerphoneBargeInAec3Config() {
+  webrtc::EchoCanceller3Config config =
+      webrtc::EchoCanceller3::CreateDefaultConfig(1, 1);
+  config.filter.conservative_initial_phase = true;
+  config.filter.refined.length_blocks = 18;
+  config.filter.coarse.length_blocks = 18;
+  config.filter.refined_initial.length_blocks = 16;
+  config.filter.coarse_initial.length_blocks = 16;
+  config.suppressor.normal_tuning =
+      webrtc::EchoCanceller3Config::Suppressor::Tuning(
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.22f, 0.30f, 0.25f),
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.05f, 0.08f, 0.25f),
+          2.0f, 0.25f);
+  config.suppressor.dominant_nearend_detection.enr_threshold = 0.35f;
+  config.suppressor.dominant_nearend_detection.trigger_threshold = 14;
+  webrtc::EchoCanceller3Config::Validate(&config);
+  return config;
+}
+
 }  // namespace
 
 struct AozoraApm {
@@ -43,6 +85,9 @@ struct AozoraApm {
     cached_statistics.gain_control_enabled = gainControl ? 1 : 0;
     clearOptionalStatistics(cached_statistics);
     webrtc::AudioProcessingBuilder builder;
+    builder.SetEchoControlFactory(
+        std::make_unique<AozoraEchoControlFactory>(
+            createSpeakerphoneBargeInAec3Config()));
     processor = rtc::scoped_refptr<webrtc::AudioProcessing>(builder.Create());
     if (!processor) {
       return;
@@ -51,10 +96,14 @@ struct AozoraApm {
     configuration.pipeline.maximum_internal_processing_rate = sampleRate >= 32000 ? 48000 : 32000;
     configuration.pipeline.multi_channel_render = false;
     configuration.pipeline.multi_channel_capture = false;
+    configuration.high_pass_filter.enabled = true;
     configuration.echo_canceller.enabled = true;
     configuration.echo_canceller.mobile_mode = false;
     configuration.noise_suppression.enabled = noiseSuppression;
+    configuration.noise_suppression.level =
+        webrtc::AudioProcessing::Config::NoiseSuppression::kHigh;
     configuration.gain_controller2.enabled = gainControl;
+    configuration.residual_echo_detector.enabled = true;
     configuration.voice_detection.enabled = true;
     processor->ApplyConfig(configuration);
     if (processor->Initialize(sampleRate, sampleRate, sampleRate,
@@ -101,6 +150,11 @@ struct AozoraApm {
                        snapshot.residual_echo_likelihood_recent_max, snapshot.valid_fields);
     cached_statistics = snapshot;
     voice_detected.store(snapshot.voice_detected, std::memory_order_relaxed);
+    residual_echo_likelihood.store(
+        (snapshot.valid_fields & AOZORA_APM_STATISTICS_RESIDUAL)
+            ? snapshot.residual_echo_likelihood
+            : -1.0,
+        std::memory_order_relaxed);
   }
 
   int process(int16_t* samples, size_t count, bool reverse) {
@@ -142,6 +196,7 @@ struct AozoraApm {
   std::mutex process_mutex;
   std::atomic<int> stream_delay{0};
   std::atomic<int> voice_detected{-1};
+  std::atomic<double> residual_echo_likelihood{-1.0};
   uint64_t accepted_reverse_frames{0};
   AozoraApmStatistics cached_statistics{};
 };
@@ -215,6 +270,10 @@ extern "C" void aozora_apm_set_stream_delay_ms(AozoraApm* processor, int delay) 
 
 extern "C" int aozora_apm_get_voice_detected(AozoraApm* processor) {
   return processor ? processor->voice_detected.load(std::memory_order_relaxed) : -1;
+}
+
+extern "C" double aozora_apm_get_residual_echo_likelihood(AozoraApm* processor) {
+  return processor ? processor->residual_echo_likelihood.load(std::memory_order_relaxed) : -1.0;
 }
 
 extern "C" size_t aozora_apm_frame_samples(AozoraApm* processor) {

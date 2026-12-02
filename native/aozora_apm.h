@@ -86,6 +86,8 @@ AOZORA_APM_API int aozora_apm_process_capture(AozoraApm* processor,
 AOZORA_APM_API void aozora_apm_set_stream_delay_ms(AozoraApm* processor, int delay);
 /* -1 = unknown, 0 = not detected, 1 = detected. */
 AOZORA_APM_API int aozora_apm_get_voice_detected(AozoraApm* processor);
+/* -1.0 = unknown, [0.0, 1.0] = residual echo likelihood from last capture. */
+AOZORA_APM_API double aozora_apm_get_residual_echo_likelihood(AozoraApm* processor);
 AOZORA_APM_API size_t aozora_apm_frame_samples(AozoraApm* processor);
 /* The caller MUST serialize destruction against all operations and never
  * reuse a destroyed handle. NULL is safe; a stale pointer is not.

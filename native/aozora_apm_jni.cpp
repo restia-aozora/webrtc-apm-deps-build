@@ -128,6 +128,11 @@ Java_com_aozora_audio_AozoraWebRtcApm_nativeGetVoiceDetected(JNIEnv*, jclass, jl
   return aozora_apm_get_voice_detected(fromHandle(handle));
 }
 
+extern "C" JNIEXPORT jdouble JNICALL
+Java_com_aozora_audio_AozoraWebRtcApm_nativeGetResidualEchoLikelihood(JNIEnv*, jclass, jlong handle) {
+  return aozora_apm_get_residual_echo_likelihood(fromHandle(handle));
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_aozora_audio_AozoraWebRtcApm_nativeRelease(JNIEnv*, jclass, jlong handle) {
   try {

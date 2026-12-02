@@ -45,6 +45,8 @@ int main() {
   require(aozora_apm_frame_samples(nullptr) == 0, "null handle has no frame");
   require(aozora_apm_get_voice_detected(nullptr) == -1,
           "null handle has unknown voice state");
+  require(aozora_apm_get_residual_echo_likelihood(nullptr) == -1.0,
+          "null handle has unknown residual echo likelihood");
   aozora_apm_set_stream_delay_ms(nullptr, 10);
   aozora_apm_destroy(nullptr);
 
@@ -111,6 +113,9 @@ int main() {
                 "accept clamped stream-delay warning");
         const int voiceDetected = aozora_apm_get_voice_detected(processor);
         require(voiceDetected >= -1 && voiceDetected <= 1, "voice state domain");
+        const double residualLikelihood = aozora_apm_get_residual_echo_likelihood(processor);
+        require(residualLikelihood == -1.0 || (residualLikelihood >= 0.0 && residualLikelihood <= 1.0),
+                "residual echo likelihood domain");
         aozora_apm_destroy(processor);
         // Destruction invalidates the C pointer; never test use-after-free.
       }

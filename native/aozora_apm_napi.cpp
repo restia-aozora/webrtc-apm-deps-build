@@ -170,6 +170,16 @@ napi_value getVoiceDetected(napi_env environment, napi_callback_info information
   });
 }
 
+napi_value getResidualEchoLikelihood(napi_env environment, napi_callback_info information) {
+  return protect(environment, [&]() {
+    const auto handle = getHandle(environment, arguments<1>(environment, information)[0]);
+    std::lock_guard<std::mutex> lock(handle->mutex);
+    napi_value value;
+    requireStatus(napi_create_double(environment, aozora_apm_get_residual_echo_likelihood(handle->processor.get()), &value));
+    return value;
+  });
+}
+
 napi_value release(napi_env environment, napi_callback_info information) {
   return protect(environment, [&]() {
     const auto handle = getHandle(environment, arguments<1>(environment, information)[0]);
@@ -187,6 +197,7 @@ napi_value initialize(napi_env environment, napi_value exports) {
         {"processCapture", nullptr, processCapture, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setStreamDelay", nullptr, setStreamDelay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getVoiceDetected", nullptr, getVoiceDetected, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getResidualEchoLikelihood", nullptr, getResidualEchoLikelihood, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"release", nullptr, release, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     requireStatus(napi_define_properties(environment, exports, sizeof(properties) / sizeof(properties[0]), properties));

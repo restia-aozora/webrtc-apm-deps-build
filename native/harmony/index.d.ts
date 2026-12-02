@@ -13,5 +13,7 @@ export const processCapture: (handle: ApmHandle, samples: Int16Array) => number;
 export const setStreamDelay: (handle: ApmHandle, milliseconds: number) => void;
 /** -1 = unknown, 0 = no voice, 1 = voice. */
 export const getVoiceDetected: (handle: ApmHandle) => number;
+/** -1 = unknown, [0, 1] = residual echo likelihood from last capture. */
+export const getResidualEchoLikelihood: (handle: ApmHandle) => number;
 /** Safe to repeat. Subsequent processing returns -1002. */
 export const release: (handle: ApmHandle) => void;
