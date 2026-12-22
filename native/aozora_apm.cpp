@@ -62,13 +62,17 @@ webrtc::EchoCanceller3Config createSpeakerphoneBargeInAec3Config() {
   config.filter.coarse.length_blocks = 18;
   config.filter.refined_initial.length_blocks = 16;
   config.filter.coarse_initial.length_blocks = 16;
+  config.ep_strength.default_len = 0.88f;
   config.suppressor.normal_tuning =
       webrtc::EchoCanceller3Config::Suppressor::Tuning(
-          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.22f, 0.30f, 0.25f),
-          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.05f, 0.08f, 0.25f),
-          2.0f, 0.25f);
-  config.suppressor.dominant_nearend_detection.enr_threshold = 0.35f;
-  config.suppressor.dominant_nearend_detection.trigger_threshold = 14;
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.15f, 0.22f, 0.20f),
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.03f, 0.06f, 0.20f),
+          1.5f, 0.25f);
+  // In WebRTC AEC3, ENR < enr_threshold triggers dominant near-end (weaker
+  // suppression). Lower it so residual echo does not prematurely drop suppression.
+  config.suppressor.dominant_nearend_detection.enr_threshold = 0.18f;
+  config.suppressor.dominant_nearend_detection.trigger_threshold = 16;
+  config.suppressor.dominant_nearend_detection.hold_duration = 35;
   webrtc::EchoCanceller3Config::Validate(&config);
   return config;
 }
