@@ -51,9 +51,9 @@ class AozoraEchoControlFactory final : public webrtc::EchoControlFactory {
   const webrtc::EchoCanceller3Config config_;
 };
 
-// Tuned for speakerphone AI playback + barge-in: tighten initial convergence
-// protection, lengthen linear filter for room reverb, and tighten echo-only
-// suppression without suppressing loud near-end double-talk.
+// Tuned for speakerphone AI playback + soft barge-in: keep initial convergence
+// protection and longer linear filter for room reverb, while avoiding
+// over-suppressing soft near-end double-talk on low-gain mobile microphones.
 webrtc::EchoCanceller3Config createSpeakerphoneBargeInAec3Config() {
   webrtc::EchoCanceller3Config config =
       webrtc::EchoCanceller3::CreateDefaultConfig(1, 1);
@@ -62,17 +62,18 @@ webrtc::EchoCanceller3Config createSpeakerphoneBargeInAec3Config() {
   config.filter.coarse.length_blocks = 18;
   config.filter.refined_initial.length_blocks = 16;
   config.filter.coarse_initial.length_blocks = 16;
-  config.ep_strength.default_len = 0.88f;
   config.suppressor.normal_tuning =
       webrtc::EchoCanceller3Config::Suppressor::Tuning(
-          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.15f, 0.22f, 0.20f),
-          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.03f, 0.06f, 0.20f),
-          1.5f, 0.25f);
-  // In WebRTC AEC3, ENR < enr_threshold triggers dominant near-end (weaker
-  // suppression). Lower it so residual echo does not prematurely drop suppression.
-  config.suppressor.dominant_nearend_detection.enr_threshold = 0.18f;
-  config.suppressor.dominant_nearend_detection.trigger_threshold = 16;
-  config.suppressor.dominant_nearend_detection.hold_duration = 35;
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.28f, 0.38f, 0.28f),
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.06f, 0.10f, 0.28f),
+          2.0f, 0.25f);
+  // In WebRTC AEC3, ENR < enr_threshold and SNR > snr_threshold trigger
+  // dominant near-end (weaker suppression). Keep ENR strict enough to block
+  // pure echo leaks while letting soft near-end speech enter and hold cleanly.
+  config.suppressor.dominant_nearend_detection.enr_threshold = 0.30f;
+  config.suppressor.dominant_nearend_detection.snr_threshold = 18.0f;
+  config.suppressor.dominant_nearend_detection.trigger_threshold = 12;
+  config.suppressor.dominant_nearend_detection.hold_duration = 55;
   webrtc::EchoCanceller3Config::Validate(&config);
   return config;
 }
@@ -105,7 +106,7 @@ struct AozoraApm {
     configuration.echo_canceller.mobile_mode = false;
     configuration.noise_suppression.enabled = noiseSuppression;
     configuration.noise_suppression.level =
-        webrtc::AudioProcessing::Config::NoiseSuppression::kHigh;
+        webrtc::AudioProcessing::Config::NoiseSuppression::kModerate;
     configuration.gain_controller2.enabled = gainControl;
     configuration.residual_echo_detector.enabled = true;
     configuration.voice_detection.enabled = true;
