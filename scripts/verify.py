@@ -27,7 +27,7 @@ def verify_elf(library, platform, abi, tools, packaged=()):
         raise ValueError(f'Wrong ELF architecture for {abi}: {library.name}')
     needed = elf_dependencies(library, readelf)
     allowed = {'libc.so', 'libm.so', 'libdl.so'}
-    allowed |= {'liblog.so'} if platform == 'android' else {'libace_napi.z.so'}
+    allowed |= {'liblog.so', 'libOpenSLES.so'} if platform == 'android' else {'libace_napi.z.so'}
     unexpected = needed - allowed - set(packaged)
     if unexpected:
         raise ValueError(f'Unbundled or unexpected dynamic dependencies: {sorted(unexpected)}')

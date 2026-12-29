@@ -10,6 +10,10 @@ in `dependencies.json` and must ship its original notices with their artifacts.
   LICENSE, AUTHORS, PATENTS and included third-party notices.
 - Abseil C++ 20230125.1 and Meson wrapdb port: Apache-2.0 source dependency;
   preserve its LICENSE and any notices from the pinned source/port.
+- Google Oboe 1.11.2: Apache-2.0 source dependency
+  (`google/oboe`, commit `a36d098e379bf09ed1d36611da76706a1e6dc43c`), compiled
+  into the Android library only. Preserve its LICENSE file under
+  `licenses/aozora-wrapper/oboe/LICENSE`.
 - The upstream tree includes PFFFT, RNNoise and other components. The build
   collects their license/notice files with source-relative paths rather than
   assuming all embedded code has the top-level license.

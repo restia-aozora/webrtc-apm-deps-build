@@ -4,6 +4,11 @@
     "commit": "f8efa8486ac0dd463fb84e4e99be2e072c28adb8",
     "version": "1.3"
   },
+  "oboe": {
+    "url": "https://github.com/google/oboe.git",
+    "commit": "a36d098e379bf09ed1d36611da76706a1e6dc43c",
+    "version": "1.11.2"
+  },
   "abseil": {
     "directory": "abseil-cpp-20230125.1",
     "source_hash": "81311c17599b3712069ded20cca09a62ab0bf2a89dfa16993786c8782b7ed145",

@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 from build_config import (ANDROID_API, ANDROID_NDK, HOST_TEST_SOURCES, HOST_TEST_TARGETS,
-                          IOS_MINIMUM, SOURCE_COMMIT,
+                          IOS_MINIMUM, OBOE_COMMIT, OBOE_URL, SOURCE_COMMIT,
                           SOURCE_URL, android_cross_file, harmony_cross_file,
                           ios_cross_file, ndk_tools, patch_crc_dependency,
                           select_abis, wrapper_meson)
@@ -32,6 +32,13 @@ def prepare_source(work, platform, source_repository):
     patch_crc_dependency(source)
     wrapper = source / 'aozora-wrapper'
     shutil.copytree(ROOT / 'native', wrapper)
+    if platform == 'android':
+        oboe = wrapper / 'oboe'
+        run('git', 'clone', '--depth', '1', '--branch', LOCK['oboe']['version'], OBOE_URL, oboe)
+        run('git', '-C', oboe, 'checkout', '--detach', OBOE_COMMIT)
+        oboe_actual = run('git', '-C', oboe, 'rev-parse', 'HEAD', capture=True).strip()
+        if oboe_actual != OBOE_COMMIT or LOCK['oboe']['commit'] != OBOE_COMMIT:
+            raise ValueError('Oboe commit does not match the reviewed dependency lock')
     if platform == 'host':
         for filename in HOST_TEST_SOURCES:
             copy_file(ROOT / 'tests' / filename, wrapper / filename)
