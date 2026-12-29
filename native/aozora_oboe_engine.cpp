@@ -152,13 +152,25 @@ class PlayerErrorCallback final : public oboe::AudioStreamErrorCallback {
   std::weak_ptr<PlayerCore> core_;
 };
 
+size_t computeFrameSamples10Ms(int32_t sampleRate) {
+  return static_cast<size_t>(std::max<int32_t>(1, sampleRate / 100));
+}
+
+size_t computeAlignedTargetRingFrames(int32_t sampleRate, int32_t targetRingMs) {
+  const size_t frame = computeFrameSamples10Ms(sampleRate);
+  const size_t raw = static_cast<size_t>(
+      std::max(20, std::min(120, targetRingMs)) * sampleRate / 1000);
+  const size_t aligned = (raw / frame) * frame;
+  return std::max<size_t>(frame * 2, aligned);
+}
+
 struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
   PlayerCore(int32_t sampleRate, bool voiceComm, int32_t preferredDeviceId, int32_t targetRingMs)
       : sample_rate(sampleRate),
         usage_voice_comm(voiceComm),
         preferred_device_id(preferredDeviceId),
-        target_ring_frames(static_cast<size_t>(
-            std::max(20, std::min(120, targetRingMs)) * sampleRate / 1000)),
+        frame_samples(computeFrameSamples10Ms(sampleRate)),
+        target_ring_frames(computeAlignedTargetRingFrames(sampleRate, targetRingMs)),
         ring(static_cast<size_t>(sampleRate) * 320 / 1000) {}
 
   bool openLocked(int32_t deviceId) {
@@ -202,6 +214,7 @@ struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
     perf_name.store(perfModeName(opened->getPerformanceMode()), std::memory_order_relaxed);
     last_observed_xruns.store(0, std::memory_order_relaxed);
     buffer_bump_requested.store(false, std::memory_order_relaxed);
+    xrun_grace_callbacks.store(8, std::memory_order_relaxed);
     cached_hw_latency_ms.store(-1.0, std::memory_order_relaxed);
     stream = std::move(opened);
     return true;
@@ -218,6 +231,12 @@ struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
   bool play() {
     std::lock_guard<std::mutex> lock(lifecycle_mutex);
     if (stopped.load(std::memory_order_acquire) || !stream) return false;
+    const auto xruns = stream->getXRunCount();
+    if (xruns == oboe::Result::OK) {
+      last_observed_xruns.store(xruns.value(), std::memory_order_relaxed);
+    }
+    buffer_bump_requested.store(false, std::memory_order_relaxed);
+    xrun_grace_callbacks.store(8, std::memory_order_relaxed);
     paused.store(false, std::memory_order_release);
     playing.store(true, std::memory_order_release);
     const oboe::Result result = stream->requestStart();
@@ -314,14 +333,16 @@ struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
     }
     maybeBumpBufferSize();
 
+    const size_t sample_count = static_cast<size_t>(length / 2);
+    const size_t min_write = sample_count >= frame_samples ? frame_samples : sample_count;
     {
       std::unique_lock<std::mutex> wait_lock(space_mutex);
-      space_cv.wait_for(wait_lock, std::chrono::milliseconds(20), [this] {
+      space_cv.wait_for(wait_lock, std::chrono::milliseconds(20), [this, min_write] {
         return stopped.load(std::memory_order_acquire) ||
                paused.load(std::memory_order_acquire) ||
                needs_reopen.load(std::memory_order_acquire) ||
                fatal_error.load(std::memory_order_acquire) ||
-               ring.availableToRead() < target_ring_frames;
+               ring.availableToRead() + min_write <= target_ring_frames;
       });
     }
     if (stopped.load(std::memory_order_acquire) || fatal_error.load(std::memory_order_acquire)) {
@@ -332,13 +353,18 @@ struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
     }
 
     const size_t current_queued = ring.availableToRead();
-    if (current_queued >= target_ring_frames) {
+    if (current_queued + min_write > target_ring_frames) {
       return 0;
     }
-    const size_t sample_count = static_cast<size_t>(length / 2);
     const size_t ring_room = ring.availableToWrite();
+    if (ring_room < min_write) {
+      return 0;
+    }
     const size_t allowed = std::min(sample_count, target_ring_frames - current_queued);
-    const size_t to_write = std::min(allowed, ring_room);
+    size_t to_write = std::min(allowed, ring_room);
+    if (sample_count >= frame_samples) {
+      to_write = (to_write / frame_samples) * frame_samples;
+    }
     if (to_write == 0) return 0;
 
     std::array<int16_t, 1024> temp{};
@@ -354,6 +380,9 @@ struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
       const size_t pushed = ring.write(temp.data(), chunk);
       written_total += pushed;
       if (pushed < chunk) break;
+    }
+    if (written_total > 0) {
+      has_written_audio.store(true, std::memory_order_release);
     }
     return static_cast<int32_t>(written_total * 2);
   }
@@ -394,6 +423,7 @@ struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
   const int32_t sample_rate;
   const bool usage_voice_comm;
   const int32_t preferred_device_id;
+  const size_t frame_samples;
   const size_t target_ring_frames;
   SpscPcmRingBuffer ring;
 
@@ -411,6 +441,8 @@ struct PlayerCore : public std::enable_shared_from_this<PlayerCore> {
   std::atomic<bool> needs_reopen{false};
   std::atomic<bool> fatal_error{false};
   std::atomic<bool> buffer_bump_requested{false};
+  std::atomic<bool> has_written_audio{false};
+  std::atomic<int32_t> xrun_grace_callbacks{0};
   std::atomic<float> target_volume{0.8f};
   float smoothed_volume{0.8f};
   std::atomic<uint64_t> frames_consumed_by_callback{0};
@@ -455,8 +487,21 @@ oboe::DataCallbackResult PlayerDataCallback::onAudioReady(
   }
   if (popped < requested) {
     std::memset(output + popped, 0, (requested - popped) * sizeof(int16_t));
-    if (core->playing.load(std::memory_order_relaxed)) {
+    if (core->playing.load(std::memory_order_relaxed) &&
+        core->has_written_audio.load(std::memory_order_acquire) &&
+        core->xrun_grace_callbacks.load(std::memory_order_relaxed) <= 0) {
       core->ring_underrun_count.fetch_add(1, std::memory_order_relaxed);
+    }
+  }
+
+  const int32_t grace = core->xrun_grace_callbacks.load(std::memory_order_relaxed);
+  if (grace > 0) {
+    core->xrun_grace_callbacks.store(grace - 1, std::memory_order_relaxed);
+    if (grace == 1 && stream) {
+      const auto xruns = stream->getXRunCount();
+      if (xruns == oboe::Result::OK) {
+        core->last_observed_xruns.store(xruns.value(), std::memory_order_relaxed);
+      }
     }
   }
 
@@ -479,7 +524,9 @@ oboe::DataCallbackResult PlayerDataCallback::onAudioReady(
       const int32_t prev = core->last_observed_xruns.load(std::memory_order_relaxed);
       if (xruns.value() > prev) {
         core->last_observed_xruns.store(xruns.value(), std::memory_order_relaxed);
-        core->buffer_bump_requested.store(true, std::memory_order_relaxed);
+        if (grace <= 0) {
+          core->buffer_bump_requested.store(true, std::memory_order_relaxed);
+        }
       }
     }
   }

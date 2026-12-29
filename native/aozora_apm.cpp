@@ -52,35 +52,34 @@ class AozoraEchoControlFactory final : public webrtc::EchoControlFactory {
 };
 
 // Tuned for low-latency full-duplex (Oboe/VPIO) AI playback + soft barge-in:
-// trust the linear filter's higher ERLE, exit initial state quickly, and keep
-// suppressor/nearend thresholds speech-transparent during double-talk while
-// preserving strong pure-echo attenuation.
+// keep conservative initial phase and ERLE onset detection so startup/resume
+// and loud AI syllable onsets stay suppressed, while allowing higher steady-state
+// linear ERLE (10 dB) and balanced suppressor/nearend thresholds for soft speech.
 webrtc::EchoCanceller3Config createSpeakerphoneBargeInAec3Config() {
   webrtc::EchoCanceller3Config config =
       webrtc::EchoCanceller3::CreateDefaultConfig(1, 1);
-  config.filter.conservative_initial_phase = false;
-  config.filter.initial_state_seconds = 1.0f;
+  config.filter.conservative_initial_phase = true;
+  config.filter.initial_state_seconds = 1.5f;
   config.filter.refined.length_blocks = 18;
   config.filter.coarse.length_blocks = 18;
   config.filter.refined_initial.length_blocks = 16;
   config.filter.coarse_initial.length_blocks = 16;
-  config.erle.max_l = 16.0f;
-  config.erle.max_h = 4.0f;
-  config.erle.onset_detection = false;
+  config.erle.max_l = 10.0f;
+  config.erle.max_h = 2.5f;
+  config.erle.onset_detection = true;
   config.ep_strength.default_len = 0.83f;
   config.suppressor.normal_tuning =
       webrtc::EchoCanceller3Config::Suppressor::Tuning(
-          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.32f, 0.42f, 0.30f),
-          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.14f, 0.20f, 0.30f),
-          2.2f, 0.25f);
-  // In WebRTC AEC3, ENR < enr_threshold and SNR > snr_threshold trigger
-  // dominant near-end (weaker suppression). With linear ERLE up to 12 dB on
-  // Oboe's stable echo path, enr_threshold=0.48 lets soft near-end double-talk
-  // enter cleanly while keeping pure echo (ENR ~ 1.0) in normal suppression.
-  config.suppressor.dominant_nearend_detection.enr_threshold = 0.48f;
-  config.suppressor.dominant_nearend_detection.snr_threshold = 14.0f;
-  config.suppressor.dominant_nearend_detection.trigger_threshold = 8;
-  config.suppressor.dominant_nearend_detection.hold_duration = 60;
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.24f, 0.33f, 0.28f),
+          webrtc::EchoCanceller3Config::Suppressor::MaskingThresholds(0.08f, 0.12f, 0.28f),
+          1.95f, 0.22f);
+  // With linear ERLE trusted up to 10 dB on Oboe's stable echo path,
+  // enr_threshold=0.30 preserves soft near-end double-talk while keeping
+  // unconverged startup/onset pure echo inside normal suppression.
+  config.suppressor.dominant_nearend_detection.enr_threshold = 0.30f;
+  config.suppressor.dominant_nearend_detection.snr_threshold = 16.0f;
+  config.suppressor.dominant_nearend_detection.trigger_threshold = 11;
+  config.suppressor.dominant_nearend_detection.hold_duration = 50;
   webrtc::EchoCanceller3Config::Validate(&config);
   return config;
 }
