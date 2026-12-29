@@ -447,7 +447,8 @@ oboe::DataCallbackResult PlayerDataCallback::onAudioReady(
     for (size_t i = 0; i < popped; ++i) {
       gain += step;
       const float scaled = static_cast<float>(output[i]) * gain;
-      output[i] = static_cast<int16_t>(std::max(-32768.0f, std::min(32767.0f, std::lrintf(scaled))));
+      const long rounded = std::lrintf(scaled);
+      output[i] = static_cast<int16_t>(std::max<long>(-32768L, std::min<long>(32767L, rounded)));
     }
     core->smoothed_volume = target;
     core->frames_consumed_by_callback.fetch_add(popped, std::memory_order_relaxed);
